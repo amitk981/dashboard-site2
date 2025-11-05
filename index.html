@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TJF Area Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  body {
+    font-family: "Inter", sans-serif;
+    margin: 0;
+    background: #f3f5fa;
+    color: #1a1a1a;
+    padding: 20px;
+  }
+  .dashboard {
+    max-width: 1400px;
+    margin: auto;
+  }
+  .header {
+    text-align: center;
+    margin-bottom: 25px;
+  }
+  .header h1 {
+    font-size: 32px;
+    background: linear-gradient(90deg, #007bff, #00c4cc);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  select {
+    padding: 10px;
+    font-size: 16px;
+    border-radius: 10px;
+    border: 1px solid #bbb;
+    margin-top: 10px;
+  }
+  .summary {
+    display: flex;
+    justify-content: space-evenly;
+    text-align: center;
+    margin-bottom: 40px;
+    flex-wrap: wrap;
+  }
+  .summary div {
+    background: white;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    border-radius: 16px;
+    padding: 20px 30px;
+    min-width: 220px;
+    margin: 12px;
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+  .summary div:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 6px 16px rgba(0,0,0,0.15);
+  }
+  .summary h2 {
+    margin: 0;
+    font-size: 26px;
+    color: #007bff;
+  }
+  .charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: 25px;
+  }
+  .chart-container {
+    background: white;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+  }
+  .chart-container h3 {
+    text-align: center;
+    margin-bottom: 15px;
+  }
+  canvas {
+    width: 100% !important;
+    height: 370px !important;
+  }
+  .outlets-list {
+    margin-top: 35px;
+    background: white;
+    padding: 20px;
+    border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+  }
+  .outlets-list h3 {
+    margin-top: 0;
+  }
+  .outlets-list ul {
+    list-style: none;
+    padding: 0;
+    columns: 2;
+  }
+  .outlets-list li {
+    margin: 6px 0;
+  }
+</style>
+</head>
+<body>
+  <div class="dashboard">
+    <div class="header">
+      <h1>📊 TJF Area Dashboard</h1>
+      <label for="areaSelect"><strong>Select Area:</strong></label>
+      <br />
+      <select id="areaSelect"></select>
+    </div>
+
+    <div class="summary">
+      <div>
+        <h2 id="totalSales">0</h2>
+        <p>Total Sales Value</p>
+      </div>
+      <div>
+        <h2 id="totalOrders">0</h2>
+        <p>Total Orders</p>
+      </div>
+      <div>
+        <h2 id="avgBill">0</h2>
+        <p>Average of Avg Bill Value</p>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-container">
+        <h3>💰 Sales Value by Month</h3>
+        <canvas id="salesChart"></canvas>
+      </div>
+      <div class="chart-container">
+        <h3>🧾 Number of Orders by Month</h3>
+        <canvas id="ordersChart"></canvas>
+      </div>
+      <div class="chart-container">
+        <h3>📈 Average Bill Value by Month</h3>
+        <canvas id="billChart"></canvas>
+      </div>
+    </div>
+
+    <div class="outlets-list">
+      <h3>🏪 Outlets Covered in this Area</h3>
+      <ul id="outletList"></ul>
+    </div>
+  </div>
+
+  <script>
+    let data = [];
+    let salesChart, ordersChart, billChart;
+
+    async function loadData() {
+      const response = await fetch("TJF_Outlet_Monthwise_Data_With_Area.json");
+      data = await response.json();
+      populateAreaDropdown();
+    }
+
+    function populateAreaDropdown() {
+      const areas = [...new Set(data.map(d => d.Area))].sort();
+      const select = document.getElementById("areaSelect");
+      select.innerHTML = "<option value=''>--Select Area--</option>";
+      areas.forEach(area => {
+        const option = document.createElement("option");
+        option.value = area;
+        option.textContent = area;
+        select.appendChild(option);
+      });
+      select.addEventListener("change", updateDashboard);
+    }
+
+    function cleanNumber(value) {
+      return parseFloat(String(value || "0").replace(/,/g, "").trim()) || 0;
+    }
+
+    function updateDashboard() {
+      const area = document.getElementById("areaSelect").value;
+      if (!area) return;
+      const filtered = data.filter(d => d.Area === area);
+
+      const months = [...new Set(filtered.map(d => d.Month))];
+      const monthlyData = months.map(month => {
+        const records = filtered.filter(r => r.Month === month);
+        return {
+          month,
+          sales: records.reduce((sum, r) => sum + cleanNumber(r["Sale Value"]), 0),
+          orders: records.reduce((sum, r) => sum + cleanNumber(r["Number of Orders"]), 0),
+          avgBill: records.reduce((sum, r) => sum + cleanNumber(r["Avg Bill Value"]), 0) / records.length
+        };
+      });
+
+      const totalSales = monthlyData.reduce((sum, m) => sum + m.sales, 0);
+      const totalOrders = monthlyData.reduce((sum, m) => sum + m.orders, 0);
+      const avgBillValue = (monthlyData.reduce((sum, m) => sum + m.avgBill, 0) / monthlyData.length).toFixed(2);
+
+      document.getElementById("totalSales").textContent = totalSales.toLocaleString();
+      document.getElementById("totalOrders").textContent = totalOrders.toLocaleString();
+      document.getElementById("avgBill").textContent = avgBillValue;
+
+      const outlets = [...new Set(filtered.map(f => f.Outlet))];
+      document.getElementById("outletList").innerHTML = outlets.map(o => `<li>${o}</li>`).join("");
+
+      drawCharts(months, monthlyData);
+    }
+
+    function createGradient(ctx, color1, color2) {
+      const gradient = ctx.createLinearGradient(0, 0, 0, 400);
+      gradient.addColorStop(0, color1);
+      gradient.addColorStop(1, color2);
+      return gradient;
+    }
+
+    function drawCharts(months, monthlyData) {
+      const sales = monthlyData.map(m => m.sales);
+      const orders = monthlyData.map(m => m.orders);
+      const avgBills = monthlyData.map(m => m.avgBill);
+
+      if (salesChart) salesChart.destroy();
+      if (ordersChart) ordersChart.destroy();
+      if (billChart) billChart.destroy();
+
+      const ctx1 = document.getElementById("salesChart").getContext("2d");
+      const ctx2 = document.getElementById("ordersChart").getContext("2d");
+      const ctx3 = document.getElementById("billChart").getContext("2d");
+
+      const blueGrad = createGradient(ctx1, "#3b82f6", "#60a5fa");
+      const greenGrad = createGradient(ctx2, "#22c55e", "#86efac");
+      const orangeGrad = createGradient(ctx3, "#f97316", "#fdba74");
+
+      const commonOptions = {
+        responsive: true,
+        scales: { y: { beginAtZero: true, grid: { color: "#eee" } }, x: { grid: { display: false } } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: (context) => {
+                const label = context.dataset.label || "";
+                const val = context.parsed.y.toLocaleString();
+                return `${label}: ${val}`;
+              }
+            }
+          }
+        },
+        animation: { duration: 1200, easing: "easeOutQuart" }
+      };
+
+      salesChart = new Chart(ctx1, {
+        type: "bar",
+        data: { labels: months, datasets: [{ label: "Sales", data: sales, backgroundColor: blueGrad, borderRadius: 6 }] },
+        options: commonOptions
+      });
+
+      ordersChart = new Chart(ctx2, {
+        type: "bar",
+        data: { labels: months, datasets: [{ label: "Orders", data: orders, backgroundColor: greenGrad, borderRadius: 6 }] },
+        options: commonOptions
+      });
+
+      billChart = new Chart(ctx3, {
+        type: "bar",
+        data: { labels: months, datasets: [{ label: "Avg Bill", data: avgBills, backgroundColor: orangeGrad, borderRadius: 6 }] },
+        options: commonOptions
+      });
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
